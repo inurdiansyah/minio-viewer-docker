@@ -1,0 +1,50 @@
+# MinIO viewer yang hanya bisa diakses lewat Tailscale (tidak ada port yang dipublikasikan).
+# Ketiga layanan berbagi satu network namespace (milik "tailscale"), jadi:
+#  - webdav mendengarkan di 127.0.0.1:8080  -> hanya bisa dipakai viewer
+#  - viewer mendengarkan di 0.0.0.0:8081    -> terjangkau dari tailnet saja
+services:
+  tailscale:
+    image: tailscale/tailscale:stable
+    hostname: openbot-minio            # nama perangkat di tailnet -> http://openbot-minio:8081
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY}       # hanya perlu di start pertama (state disimpan di volume)
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_HOSTNAME=openbot-minio
+      - TS_USERSPACE=false
+    volumes:
+      - ts-state:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - net_admin
+      - sys_module
+    restart: unless-stopped
+
+  webdav:
+    image: rclone/rclone:latest
+    network_mode: service:tailscale
+    depends_on: [tailscale]
+    env_file: .env
+    environment:
+      - RCLONE_CONFIG_MINIO_TYPE=s3
+      - RCLONE_CONFIG_MINIO_PROVIDER=Minio
+      - RCLONE_CONFIG_MINIO_FORCE_PATH_STYLE=true
+    command: serve webdav minio: --addr 127.0.0.1:8080 --read-only
+    restart: unless-stopped
+
+  viewer:
+    build: ./viewer
+    network_mode: service:tailscale
+    depends_on: [tailscale, webdav]
+    env_file: .env
+    environment:
+      - RCLONE_CONFIG_MINIO_TYPE=s3
+      - RCLONE_CONFIG_MINIO_PROVIDER=Minio
+      - RCLONE_CONFIG_MINIO_FORCE_PATH_STYLE=true
+    volumes:
+      - viewer-cache:/cache
+    restart: unless-stopped
+
+volumes:
+  ts-state:
+  viewer-cache:
