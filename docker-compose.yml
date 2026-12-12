@@ -29,7 +29,7 @@ services:
       - RCLONE_CONFIG_MINIO_TYPE=s3
       - RCLONE_CONFIG_MINIO_PROVIDER=Minio
       - RCLONE_CONFIG_MINIO_FORCE_PATH_STYLE=true
-    command: serve webdav minio: --addr 127.0.0.1:8080 --read-only
+    command: ["serve", "webdav", "minio:", "--addr", "127.0.0.1:8080", "--read-only"]
     restart: unless-stopped
 
   viewer:
