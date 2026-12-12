@@ -1,15 +1,17 @@
-# MinIO viewer yang hanya bisa diakses lewat Tailscale (tidak ada port yang dipublikasikan).
-# Ketiga layanan berbagi satu network namespace (milik "tailscale"), jadi:
-#  - webdav mendengarkan di 127.0.0.1:8080 -> HANYA mesin internal untuk viewer, tidak terjangkau dari tailnet
-#  - viewer mendengarkan di 0.0.0.0:8081   -> ini satu-satunya pintu masuk, terjangkau dari tailnet
+# MinIO viewer that is only reachable over Tailscale (no ports are published).
+# All services share one network namespace (the "tailscale" service), so:
+#  - webdav listens on 127.0.0.1:8080 -> internal engine for the viewer only, unreachable from the tailnet
+#  - viewer listens on 0.0.0.0:8081   -> the only entry point, reachable from the tailnet
+#
+# Set TS_HOSTNAME in .env to the name you want this device to have on your tailnet.
 services:
   tailscale:
     image: tailscale/tailscale:stable
-    hostname: openbot-minio            # nama perangkat di tailnet -> http://openbot-minio:8081
+    hostname: ${TS_HOSTNAME:-minio-viewer}   # device name on the tailnet -> http://$TS_HOSTNAME:8081
     environment:
-      - TS_AUTHKEY=${TS_AUTHKEY}       # hanya perlu di start pertama (state disimpan di volume)
+      - TS_AUTHKEY=${TS_AUTHKEY}             # only needed on first start (state lives in the volume)
       - TS_STATE_DIR=/var/lib/tailscale
-      - TS_HOSTNAME=openbot-minio
+      - TS_HOSTNAME=${TS_HOSTNAME:-minio-viewer}
       - TS_USERSPACE=false
     volumes:
       - ts-state:/var/lib/tailscale
@@ -29,7 +31,7 @@ services:
       - RCLONE_CONFIG_MINIO_TYPE=s3
       - RCLONE_CONFIG_MINIO_PROVIDER=Minio
       - RCLONE_CONFIG_MINIO_FORCE_PATH_STYLE=true
-    # Tanpa --user/--pass: hanya listen di loopback, jadi tidak ada jalur masuk dari luar.
+    # No --user/--pass: loopback only, so there is no inbound path from outside.
     command: ["serve", "webdav", "minio:", "--addr", "127.0.0.1:8080", "--read-only"]
     restart: unless-stopped
 

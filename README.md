@@ -13,7 +13,7 @@ rclone serve webdav  ->  127.0.0.1:8080   internal engine, unreachable from outs
    ^  lsjson + HTTP (Range)
 viewer/server.py     ->  0.0.0.0:8081     the only entry point, tailnet only
    ^
-http://openbot-minio.tail4eb7e6.ts.net:8081/
+http://<tailscale-hostname>:8081/
 ```
 
 WebDAV is deliberately bound to loopback only. It is not meant to be a human-facing interface; it is the backend the viewer uses for image previews and file downloads (including `Range` support, so downloads resume and video seeks). Exposing WebDAV to the tailnet would let anyone on the tailnet read every bucket without going through the viewer.
@@ -24,9 +24,9 @@ Removing WebDAV from the picture means `thumb`/`proxy` must be rewritten on top 
 
 1. Make sure the host has Docker + Compose and `/dev/net/tun` (`ls /dev/net/tun`).
 2. `cp .env.example .env`, then fill in `TS_AUTHKEY` and the MinIO credentials. `chmod 600 .env`.
-3. If a device named `openbot-minio` already exists on the tailnet, delete it first in the Tailscale admin console (Machines) or stop the old process. Otherwise the new device gets named `openbot-minio-1`.
+3. Set `TS_HOSTNAME` in `docker-compose.yml` to whatever you want the device called on your tailnet. If a device with that name already exists on the tailnet, delete it first in the Tailscale admin console (Machines) or stop the old process, otherwise the new device is registered as `<name>-1`.
 4. `docker compose up -d --build`
-5. Open `http://openbot-minio:8081` from a device on the same tailnet (or use the full MagicDNS name / 100.x address).
+5. Open `http://<TS_HOSTNAME>:8081` from a device on the same tailnet, or use the MagicDNS FQDN (`http://<TS_HOSTNAME>.<your-tailnet>.ts.net:8081`) or the device's `100.x` address.
 
 MinIO credentials are read by rclone directly from the `RCLONE_CONFIG_MINIO_*` variables in `.env`, so there is no `rclone.conf` to create.
 
@@ -36,9 +36,10 @@ MinIO credentials are read by rclone directly from the `RCLONE_CONFIG_MINIO_*` v
 - Update: `docker compose pull && docker compose up -d --build`
 - Stop: `docker compose down` (Tailscale state persists in the `ts-state` volume)
 - Auto-start after reboot: handled by `restart: unless-stopped`.
+- Check the device's tailnet address: `docker compose exec tailscale tailscale ip -4`
 - Verify WebDAV is listening on loopback only:
   `docker compose exec webdav sh -c 'wget -q -O- --server-response http://127.0.0.1:8080/ 2>&1 | head -1'`
-  From any other device, `http://openbot-minio:8080` must fail to connect.
+  From any other device, `http://<TS_HOSTNAME>:8080` must fail to connect.
 
 ## Notes
 
