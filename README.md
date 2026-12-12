@@ -1,49 +1,49 @@
 # MinIO Viewer via Tailscale (Docker Compose)
 
-Viewer web (daftar file + preview di sidebar kanan) untuk MinIO. Hanya bisa diakses dari tailnet, tidak ada port yang dibuka ke publik.
+Web viewer (file listing + preview in a right-hand sidebar) for MinIO. Reachable only from the tailnet; no ports are exposed to the public internet.
 
-## Arsitektur
+## Architecture
 
-Ketiga layanan berbagi satu network namespace milik `tailscale`, jadi port yang di-bind di container mana pun terlihat sebagai port perangkat Tailscale.
+All three services share a single network namespace owned by `tailscale`, so any port bound inside a container appears as a port on the Tailscale device.
 
 ```
 MinIO (S3)
-   ^  rclone baca
-rclone serve webdav  ->  127.0.0.1:8080   mesin internal, tidak terjangkau dari luar
+   ^  read by rclone
+rclone serve webdav  ->  127.0.0.1:8080   internal engine, unreachable from outside
    ^  lsjson + HTTP (Range)
-viewer/server.py     ->  0.0.0.0:8081     satu-satunya pintu masuk, tailnet only
+viewer/server.py     ->  0.0.0.0:8081     the only entry point, tailnet only
    ^
 http://openbot-minio.tail4eb7e6.ts.net:8081/
 ```
 
-WebDAV sengaja hanya listen di loopback: ia tidak dimaksudkan sebagai antarmuka yang dibuka manusia, melainkan backend yang dipakai viewer untuk preview gambar dan unduh file (termasuk dukungan `Range`, jadi unduh bisa di-resume dan video bisa di-seek). Kalau WebDAV dibuka ke tailnet, siapa pun di tailnet bisa membaca seluruh bucket tanpa lewat viewer.
+WebDAV is deliberately bound to loopback only. It is not meant to be a human-facing interface; it is the backend the viewer uses for image previews and file downloads (including `Range` support, so downloads resume and video seeks). Exposing WebDAV to the tailnet would let anyone on the tailnet read every bucket without going through the viewer.
 
-Membersihkan WebDAV dari persamaan berarti `thumb`/`proxy` harus ditulis ulang memakai `rclone cat`, dan `Range` akan hilang.
+Removing WebDAV from the picture means `thumb`/`proxy` must be rewritten on top of `rclone cat`, and `Range` support is lost.
 
-## Pasang
+## Install
 
-1. Pastikan host punya Docker + Compose dan `/dev/net/tun` (`ls /dev/net/tun`).
-2. `cp .env.example .env` lalu isi `TS_AUTHKEY` dan kredensial MinIO. `chmod 600 .env`.
-3. Kalau perangkat lama bernama `openbot-minio` masih ada di tailnet, hapus dulu di admin console Tailscale (Machines), atau hentikan proses lama. Kalau tidak, nama baru jadi `openbot-minio-1`.
+1. Make sure the host has Docker + Compose and `/dev/net/tun` (`ls /dev/net/tun`).
+2. `cp .env.example .env`, then fill in `TS_AUTHKEY` and the MinIO credentials. `chmod 600 .env`.
+3. If a device named `openbot-minio` already exists on the tailnet, delete it first in the Tailscale admin console (Machines) or stop the old process. Otherwise the new device gets named `openbot-minio-1`.
 4. `docker compose up -d --build`
-5. Buka `http://openbot-minio:8081` dari perangkat yang ada di tailnet yang sama (atau pakai nama MagicDNS lengkap / IP 100.x).
+5. Open `http://openbot-minio:8081` from a device on the same tailnet (or use the full MagicDNS name / 100.x address).
 
-Kredensial MinIO dibaca rclone langsung dari variabel `RCLONE_CONFIG_MINIO_*` di `.env`, jadi tidak ada `rclone.conf` yang perlu dibuat.
+MinIO credentials are read by rclone directly from the `RCLONE_CONFIG_MINIO_*` variables in `.env`, so there is no `rclone.conf` to create.
 
-## Operasional
+## Operations
 
-- Log: `docker compose logs -f`
+- Logs: `docker compose logs -f`
 - Update: `docker compose pull && docker compose up -d --build`
-- Berhenti: `docker compose down` (data Tailscale tetap di volume `ts-state`)
-- Auto-start setelah reboot: sudah diatur lewat `restart: unless-stopped`.
-- Cek WebDAV hanya listen di loopback:
+- Stop: `docker compose down` (Tailscale state persists in the `ts-state` volume)
+- Auto-start after reboot: handled by `restart: unless-stopped`.
+- Verify WebDAV is listening on loopback only:
   `docker compose exec webdav sh -c 'wget -q -O- --server-response http://127.0.0.1:8080/ 2>&1 | head -1'`
-  Dari device lain, `http://openbot-minio:8080` harus gagal konek.
+  From any other device, `http://openbot-minio:8080` must fail to connect.
 
-## Catatan
+## Notes
 
-- Tidak ada password di viewer: siapa pun di tailnet bisa membuka semua bucket (read-only). Batasi lewat ACL Tailscale kalau tailnet dipakai orang lain.
-- Preview gambar dikecilkan (WebP maks 1600 px) dan di-cache di volume `viewer-cache`; tombol "Unduh asli" mengambil file asli.
-- Kecepatan: kalau koneksi jatuh ke relay (DERP), buka UDP 41641 di firewall/router host agar Tailscale bisa langsung. Cek dengan `docker compose exec tailscale tailscale status`.
-- Untuk mengubah kemampuan lihat/ubah file, edit `viewer/server.py` dan `viewer/index.html`, lalu `docker compose up -d --build viewer`.
-- Jangan pakai Cloudflare Tunnel (atau reverse proxy lain di luar Tailscale) untuk meneruskan ke port WebDAV atau viewer. Tunnel menembus langsung ke IP Tailscale container tanpa melewati tailnet, sehingga siapa pun di internet bisa masuk asal tahu URL — Tailscale tidak pernah memfilter jalur itu. Kalau butuh URL, pakai `tailscale serve` yang tetap terkurung dalam tailnet.
+- The viewer has no password: anyone on the tailnet can browse every bucket (read-only). Restrict this with Tailscale ACLs if the tailnet is shared.
+- Image previews are downscaled (WebP, max 1600 px) and cached in the `viewer-cache` volume; the "Download original" button fetches the original file.
+- Speed: if the connection falls back to a relay (DERP), open UDP 41641 on the host firewall/router so Tailscale can connect directly. Check with `docker compose exec tailscale tailscale status`.
+- To change what the viewer can list or change, edit `viewer/server.py` and `viewer/index.html`, then `docker compose up -d --build viewer`.
+- Do not put Cloudflare Tunnel (or any reverse proxy outside Tailscale) in front of the WebDAV or viewer ports. A tunnel connects straight to the container's Tailscale IP without passing through the tailnet, so anyone on the internet can get in as long as they know the URL — Tailscale never filters that path. If you need a URL, use `tailscale serve`, which stays confined to the tailnet.
