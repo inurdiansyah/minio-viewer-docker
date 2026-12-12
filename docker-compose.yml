@@ -1,7 +1,7 @@
 # MinIO viewer yang hanya bisa diakses lewat Tailscale (tidak ada port yang dipublikasikan).
 # Ketiga layanan berbagi satu network namespace (milik "tailscale"), jadi:
-#  - webdav mendengarkan di 127.0.0.1:8080  -> hanya bisa dipakai viewer
-#  - viewer mendengarkan di 0.0.0.0:8081    -> terjangkau dari tailnet saja
+#  - webdav mendengarkan di 127.0.0.1:8080 -> HANYA mesin internal untuk viewer, tidak terjangkau dari tailnet
+#  - viewer mendengarkan di 0.0.0.0:8081   -> ini satu-satunya pintu masuk, terjangkau dari tailnet
 services:
   tailscale:
     image: tailscale/tailscale:stable
@@ -29,6 +29,7 @@ services:
       - RCLONE_CONFIG_MINIO_TYPE=s3
       - RCLONE_CONFIG_MINIO_PROVIDER=Minio
       - RCLONE_CONFIG_MINIO_FORCE_PATH_STYLE=true
+    # Tanpa --user/--pass: hanya listen di loopback, jadi tidak ada jalur masuk dari luar.
     command: ["serve", "webdav", "minio:", "--addr", "127.0.0.1:8080", "--read-only"]
     restart: unless-stopped
 
